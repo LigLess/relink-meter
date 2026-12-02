@@ -478,36 +478,52 @@ fn delete_logs(ids: Vec<u64>) -> Result<(), String> {
 // Continuously check for the game process and inject the DLL when found.
 async fn check_and_perform_hook(app: AppHandle) {
     loop {
-        match OwnedProcess::find_first_by_name("granblue_fantasy_relink.exe") {
-            Some(target) => {
-                let syringe = Syringe::for_process(target);
-                let debug_dll_path = Path::new("hook-dbg.dll");
+        // 게임 프로세스가 있는지만 먼저 확인한다. (프로세스 핸들은 await 너머로 들고 가지 않는다)
+        let found = OwnedProcess::find_first_by_name("granblue_fantasy_relink.exe").is_some();
 
-                // 설치 폴더 기준의 절대 경로로 hook.dll을 찾는다. (작업 폴더가 달라도 동작하도록)
-                let dll_path = if debug_dll_path.exists() {
-                    debug_dll_path.to_path_buf()
-                } else {
-                    app.path_resolver()
-                        .resolve_resource("hook.dll")
-                        .filter(|p| p.exists())
-                        .unwrap_or_else(|| Path::new("hook.dll").to_path_buf())
+        match found {
+            true => {
+                // Syringe는 await 너머로 들고 갈 수 없으므로(Send 아님) 블록 안에서만 쓴다.
+                let injected: bool = {
+                    let Some(target) =
+                        OwnedProcess::find_first_by_name("granblue_fantasy_relink.exe")
+                    else {
+                        continue;
+                    };
+                    let syringe = Syringe::for_process(target);
+                    let debug_dll_path = Path::new("hook-dbg.dll");
+
+                    // 설치 폴더 기준의 절대 경로로 hook.dll을 찾는다. (작업 폴더가 달라도 동작하도록)
+                    let dll_path = if debug_dll_path.exists() {
+                        debug_dll_path.to_path_buf()
+                    } else {
+                        app.path_resolver()
+                            .resolve_resource("hook.dll")
+                            .filter(|p| p.exists())
+                            .unwrap_or_else(|| Path::new("hook.dll").to_path_buf())
+                    };
+
+                    info!("Found game process, injecting DLL: {:?}", dll_path);
+
+                    if !dll_path.exists() {
+                        set_hook_status(
+                            "inject_error",
+                            format!("hook.dll missing: {}", dll_path.display()),
+                        );
+                        false
+                    } else {
+                        set_hook_status("injecting", dll_path.display().to_string());
+                        match syringe.inject(&dll_path) {
+                            Ok(_) => true,
+                            Err(e) => {
+                                set_hook_status("inject_error", format!("{:?}", e));
+                                false
+                            }
+                        }
+                    }
                 };
 
-                info!("Found game process, injecting DLL: {:?}", dll_path);
-
-                if !dll_path.exists() {
-                    set_hook_status(
-                        "inject_error",
-                        format!("hook.dll missing: {}", dll_path.display()),
-                    );
-                    tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
-                    continue;
-                }
-
-                set_hook_status("injecting", dll_path.display().to_string());
-
-                if let Err(e) = syringe.inject(&dll_path) {
-                    set_hook_status("inject_error", format!("{:?}", e));
+                if !injected {
                     tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
                     continue;
                 }
@@ -519,7 +535,7 @@ async fn check_and_perform_hook(app: AppHandle) {
 
                 break;
             }
-            None => {
+            false => {
                 set_hook_status("searching", "");
                 tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
             }
