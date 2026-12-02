@@ -13,7 +13,15 @@ export type OverlayActions = {
   onMinimize?: () => void;
 };
 
+export type EngineStatus = {
+  stage: string;
+  detail: string;
+  events: number;
+  hookLog: string;
+};
+
 export type OverlayViewProps = {
+  engine?: EngineStatus | null;
   encounterState: EncounterState;
   partyData: Array<PlayerData | null>;
   elapsedMs: number;
@@ -168,7 +176,88 @@ const ICONS = {
 
 const STATUS_LABEL = { Waiting: "대기", InProgress: "측정 중", Stopped: "종료" } as const;
 
+/* ───────────────────────── 엔진 연결 진단 ───────────────────────── */
+
+const STEPS = [
+  { key: "game", label: "게임 찾기" },
+  { key: "inject", label: "엔진 넣기" },
+  { key: "pipe", label: "게임과 연결" },
+  { key: "data", label: "데이터 수신" },
+];
+
+function diagnose(engine: EngineStatus) {
+  const hookFailed = engine.hookLog.includes("Error initializing hooks");
+  const order: Record<string, number> = { searching: 0, injecting: 1, inject_error: 1, waiting_pipe: 2, connected: 3, closed: 0 };
+  let reached = order[engine.stage] ?? 0;
+  if (engine.stage === "connected" && engine.events > 0) reached = 4;
+
+  let failAt = -1;
+  let message = "";
+  switch (engine.stage) {
+    case "searching":
+      message = "게임(granblue_fantasy_relink.exe)이 실행 중인지 확인하는 중이에요.";
+      break;
+    case "closed":
+      message = "게임이 종료됐어요. 게임을 다시 켜면 자동으로 연결돼요.";
+      break;
+    case "injecting":
+      message = "게임에 엔진을 넣는 중이에요.";
+      break;
+    case "inject_error":
+      failAt = 1;
+      message = engine.detail.includes("missing")
+        ? "설치 폴더에 hook.dll이 없어요. 백신이 지웠을 가능성이 커요. 설치 폴더를 백신 예외로 등록한 뒤 다시 설치해 주세요."
+        : "게임에 엔진을 넣지 못했어요. 프로그램을 관리자 권한으로 실행했는지 확인해 주세요.";
+      break;
+    case "waiting_pipe":
+      failAt = hookFailed ? 2 : -1;
+      message = hookFailed
+        ? "엔진이 현재 게임 버전과 맞지 않아요. 원본 GBFR Logs 엔진 업데이트가 필요해요."
+        : "엔진은 들어갔고 게임과 연결을 기다리는 중이에요. 오래 걸리면 백신이 hook.dll을 막고 있을 수 있어요.";
+      break;
+    case "connected":
+      if (hookFailed && engine.events === 0) {
+        failAt = 3;
+        message = "연결은 됐지만 엔진이 현재 게임 버전과 맞지 않아 데미지를 읽지 못해요.";
+      } else if (engine.events === 0) {
+        message = "연결됐어요. 적을 공격하면 바로 측정이 시작돼요.";
+      } else {
+        message = `연결됐어요. 지금까지 ${engine.events.toLocaleString()}건을 받았어요.`;
+      }
+      break;
+  }
+  return { reached, failAt, message, hookFailed };
+}
+
+const EngineDiag = ({ engine }: { engine: EngineStatus }) => {
+  const { reached, failAt, message } = diagnose(engine);
+  return (
+    <div className="rm-diag">
+      <ol className="rm-steps">
+        {STEPS.map((st, i) => {
+          const state = i === failAt ? "fail" : i < reached ? "done" : i === reached ? "now" : "todo";
+          return (
+            <li key={st.key} className={`is-${state}`}>
+              <i />
+              <span>{st.label}</span>
+            </li>
+          );
+        })}
+      </ol>
+      <p className={failAt >= 0 ? "is-fail" : ""}>{message}</p>
+      {(failAt >= 0 || engine.hookLog.includes("Error")) && (
+        <code title="진단 정보">
+          {engine.stage}
+          {engine.detail ? ` · ${engine.detail}` : ""}
+          {engine.hookLog ? ` · ${engine.hookLog}` : ""}
+        </code>
+      )}
+    </div>
+  );
+};
+
 export const OverlayView = ({
+  engine,
   encounterState,
   partyData,
   elapsedMs,
@@ -264,7 +353,7 @@ export const OverlayView = ({
               ))}
             </div>
             <p>전투 대기 중</p>
-            <span>적에게 첫 공격이 들어가면 측정이 시작돼요</span>
+            {engine ? <EngineDiag engine={engine} /> : <span>적에게 첫 공격이 들어가면 측정이 시작돼요</span>}
           </div>
         )}
 

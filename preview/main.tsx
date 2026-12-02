@@ -58,7 +58,7 @@ const App = () => {
     if (open) setTimeout(() => (document.querySelector(".rm-row") as HTMLElement)?.click(), 200);
   }, []);
   return (
-    <OverlayView encounterState={state} partyData={[...party, null]} elapsedMs={now - state.startTime} history={history}
+    <OverlayView engine={params.get("engine") ? { stage: params.get("engine")!, detail: params.get("detail") ?? "", events: Number(params.get("events") ?? 0), hookLog: params.get("log") ?? "[INFO hook] Hooks initialized" } : null} encounterState={state} partyData={[...party, null]} elapsedMs={now - state.startTime} history={history}
       transparency={0.2} colors={["#2F5BEA", "#E8590C", "#0CA678", "#C2255C"]} showDisplayNames streamerMode={false}
       characterName={(t) => CHAR[t as string] ?? String(t)} skillName={(_, s: SkillState) => SK[(s.actionType as { Normal: number }).Normal]} />
   );

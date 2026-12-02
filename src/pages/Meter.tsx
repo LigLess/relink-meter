@@ -1,12 +1,12 @@
 import { invoke } from "@tauri-apps/api";
 import { appWindow } from "@tauri-apps/api/window";
 import { t } from "i18next";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Toaster } from "react-hot-toast";
 import { useShallow } from "zustand/react/shallow";
 
 import "@/i18n";
-import { OverlayView } from "@/overlay/OverlayView";
+import { EngineStatus, OverlayView } from "@/overlay/OverlayView";
 import { useDpsHistory } from "@/overlay/useDpsHistory";
 import { useMeterSettingsStore } from "@/stores/useMeterSettingsStore";
 import { CharacterType } from "@/types";
@@ -23,6 +23,22 @@ const characterName = (type: CharacterType) => {
 export const Meter = () => {
   const { encounterState, partyData, lastPartyData, elapsedTime, sortType, sortDirection, transparency } = useMeter();
   const history = useDpsHistory(encounterState);
+
+  // 엔진(게임 연결) 상태를 1초마다 확인한다.
+  const [engine, setEngine] = useState<EngineStatus | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const poll = () =>
+      invoke<EngineStatus>("get_hook_status")
+        .then((st) => alive && setEngine(st))
+        .catch(() => {});
+    poll();
+    const id = setInterval(poll, 1000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, []);
 
   const settings = useMeterSettingsStore(
     useShallow((s) => ({
@@ -44,6 +60,7 @@ export const Meter = () => {
   return (
     <>
       <OverlayView
+        engine={engine}
         encounterState={encounterState}
         partyData={shownParty}
         elapsedMs={elapsedTime}

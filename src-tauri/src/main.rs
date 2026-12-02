@@ -37,6 +37,71 @@ struct AlwaysOnTop(AtomicBool);
 struct ClickThrough(AtomicBool);
 struct DebugMode(AtomicBool);
 
+/// 오버레이에 보여 줄 "엔진 연결 상태" (진단용)
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct HookStatus {
+    /// searching | injecting | inject_error | waiting_pipe | connected | closed
+    stage: String,
+    detail: String,
+    events: u64,
+    hook_log: String,
+}
+
+static HOOK_STATUS: std::sync::Mutex<Option<HookStatus>> = std::sync::Mutex::new(None);
+
+fn set_hook_status(stage: &str, detail: impl Into<String>) {
+    if let Ok(mut guard) = HOOK_STATUS.lock() {
+        let status = guard.get_or_insert_with(HookStatus::default);
+        status.stage = stage.to_string();
+        status.detail = detail.into();
+    }
+}
+
+fn bump_hook_events() {
+    if let Ok(mut guard) = HOOK_STATUS.lock() {
+        if let Some(status) = guard.as_mut() {
+            status.events += 1;
+        }
+    }
+}
+
+/// 게임 안에 들어간 hook.dll이 남기는 기록(%APPDATA%\gbfr-logs\gbfr-logs.txt)에서
+/// 마지막 초기화 결과 한 줄을 읽어 온다.
+fn read_hook_log_result() -> String {
+    let Some(mut path) = tauri::api::path::data_dir() else {
+        return String::new();
+    };
+    path.push("gbfr-logs");
+    path.push("gbfr-logs.txt");
+
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return "hook log not found".to_string();
+    };
+
+    let line = text
+        .lines()
+        .rev()
+        .find(|l| l.contains("Hooks initialized") || l.contains("Error initializing hooks"))
+        .unwrap_or("no hook result yet");
+
+    line.chars().take(400).collect()
+}
+
+#[tauri::command]
+fn get_hook_status() -> HookStatus {
+    let mut status = HOOK_STATUS
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .unwrap_or_else(|| HookStatus {
+            stage: "searching".into(),
+            ..Default::default()
+        });
+    status.hook_log = read_hook_log_result();
+    status
+}
+
 #[tauri::command]
 fn set_debug_mode(app: AppHandle, state: State<DebugMode>, enabled: bool) {
     if let Some(window) = app.get_window("logs") {
@@ -417,16 +482,37 @@ async fn check_and_perform_hook(app: AppHandle) {
             Some(target) => {
                 let syringe = Syringe::for_process(target);
                 let debug_dll_path = Path::new("hook-dbg.dll");
-                let mut dll_path = Path::new("hook.dll");
 
-                // If the debug DLL is present, use it instead.
-                if debug_dll_path.exists() {
-                    dll_path = debug_dll_path;
-                }
+                // 설치 폴더 기준의 절대 경로로 hook.dll을 찾는다. (작업 폴더가 달라도 동작하도록)
+                let dll_path = if debug_dll_path.exists() {
+                    debug_dll_path.to_path_buf()
+                } else {
+                    app.path_resolver()
+                        .resolve_resource("hook.dll")
+                        .filter(|p| p.exists())
+                        .unwrap_or_else(|| Path::new("hook.dll").to_path_buf())
+                };
 
                 info!("Found game process, injecting DLL: {:?}", dll_path);
 
-                let _ = syringe.inject(dll_path);
+                if !dll_path.exists() {
+                    set_hook_status(
+                        "inject_error",
+                        format!("hook.dll missing: {}", dll_path.display()),
+                    );
+                    tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
+                    continue;
+                }
+
+                set_hook_status("injecting", dll_path.display().to_string());
+
+                if let Err(e) = syringe.inject(&dll_path) {
+                    set_hook_status("inject_error", format!("{:?}", e));
+                    tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
+                    continue;
+                }
+
+                set_hook_status("waiting_pipe", "");
                 let _ = app.emit_all("success-alert", "Found game..");
 
                 connect_and_run_parser(app);
@@ -434,6 +520,7 @@ async fn check_and_perform_hook(app: AppHandle) {
                 break;
             }
             None => {
+                set_hook_status("searching", "");
                 tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
             }
         }
@@ -453,6 +540,7 @@ fn connect_and_run_parser(app: AppHandle) {
             match RecvPipeStream::connect_by_path(protocol::PIPE_NAME).await {
                 Ok(stream) => {
                     info!("Connected to game!");
+                    set_hook_status("connected", "");
 
                     let _ = app.emit_all("success-alert", "Connnected to game!");
 
@@ -468,6 +556,7 @@ fn connect_and_run_parser(app: AppHandle) {
                         let debug_mode = app.state::<DebugMode>().0.load(Ordering::Relaxed);
 
                         if let Ok(msg) = protocol::bincode::deserialize::<protocol::Message>(&msg) {
+                            bump_hook_events();
                             if debug_mode {
                                 let _ = logs_window.emit("debug-event", &msg);
                             }
@@ -505,6 +594,7 @@ fn connect_and_run_parser(app: AppHandle) {
                     }
 
                     info!("Game has closed.");
+                    set_hook_status("closed", "");
 
                     // The game has closed, so we should go back to waiting for the game to reopen.
                     let _ = app.emit_all("error-alert", "Game has closed!");
@@ -686,6 +776,7 @@ fn main() {
             toggle_always_on_top,
             export_damage_log_to_file,
             set_debug_mode,
+            get_hook_status,
         ])
         .setup(|app| {
             // Perform the game hook check in a separate thread.
