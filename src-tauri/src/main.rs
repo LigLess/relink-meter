@@ -79,10 +79,15 @@ fn read_hook_log_result() -> String {
         return "hook log not found".to_string();
     };
 
+    // 새 엔진은 "Hooks summary" 한 줄로 성공/실패 목록을 남긴다. 옛 기록이면 예전 문구를 찾는다.
     let line = text
         .lines()
         .rev()
-        .find(|l| l.contains("Hooks initialized") || l.contains("Error initializing hooks"))
+        .find(|l| {
+            l.contains("Hooks summary")
+                || l.contains("Hooks initialized")
+                || l.contains("Error initializing hooks")
+        })
         .unwrap_or("no hook result yet");
 
     line.chars().take(400).collect()

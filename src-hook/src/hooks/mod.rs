@@ -25,32 +25,61 @@ mod sba;
 
 type GetEntityHashID0x58 = unsafe extern "system" fn(*const usize, *const u32) -> *const usize;
 
+/// 훅을 하나씩 설치한다. 게임 업데이트로 일부 패턴을 못 찾아도
+/// 나머지(특히 데미지 수집)는 계속 동작하도록 실패를 모아서 기록만 한다.
 pub fn setup_hooks(tx: event::Tx) -> Result<()> {
     let process = Process::with_name("granblue_fantasy_relink.exe")?;
 
-    globals::setup_globals(&process)?;
+    let (player_ok, sba_ok, mut failed) = globals::setup_globals(&process);
+    let mut ok: Vec<&str> = Vec::new();
+
+    macro_rules! try_hook {
+        ($name:expr, $e:expr) => {
+            match $e {
+                Ok(_) => ok.push($name),
+                Err(err) => {
+                    log::warn!("hook {} failed: {:?}", $name, err);
+                    failed.push($name.to_string());
+                }
+            }
+        };
+    }
 
     /* Damage Events */
-    OnProcessDamageHook::new(tx.clone()).setup(&process)?;
-    OnProcessDotHook::new(tx.clone()).setup(&process)?;
-    OnDeathHook::new(tx.clone()).setup(&process)?;
+    try_hook!("damage", OnProcessDamageHook::new(tx.clone()).setup(&process));
+    try_hook!("dot", OnProcessDotHook::new(tx.clone()).setup(&process));
+    try_hook!("death", OnDeathHook::new(tx.clone()).setup(&process));
 
-    /* Player Data */
-    OnLoadPlayerHook::new(tx.clone()).setup(&process)?;
+    /* Player Data (오프셋을 다 찾았을 때만: 잘못된 오프셋으로 메모리를 읽지 않도록) */
+    if player_ok {
+        try_hook!("player", OnLoadPlayerHook::new(tx.clone()).setup(&process));
+    } else {
+        failed.push("player(skipped)".to_string());
+    }
 
     /* Quest + Area Tracking */
-    OnAreaEnterHook::new(tx.clone()).setup(&process)?;
-    OnLoadQuestHook::new().setup(&process)?;
-    OnQuestCompleteHook::new(tx.clone()).setup(&process)?;
+    try_hook!("area", OnAreaEnterHook::new(tx.clone()).setup(&process));
+    try_hook!("quest_load", OnLoadQuestHook::new().setup(&process));
+    try_hook!("quest_complete", OnQuestCompleteHook::new(tx.clone()).setup(&process));
 
     /* SBA */
-    OnHandleSBAUpdateHook::new(tx.clone()).setup(&process)?;
-    OnRemoteSBAUpdateHook::new(tx.clone()).setup(&process)?;
-    OnAttemptSBAHook::new(tx.clone()).setup(&process)?;
-    OnCheckSBACollisionHook::new(tx.clone()).setup(&process)?;
-    OnContinueSBAChainHook::new(tx.clone()).setup(&process)?;
+    if sba_ok {
+        try_hook!("sba_update", OnHandleSBAUpdateHook::new(tx.clone()).setup(&process));
+        try_hook!("sba_remote", OnRemoteSBAUpdateHook::new(tx.clone()).setup(&process));
+        try_hook!("sba_attempt", OnAttemptSBAHook::new(tx.clone()).setup(&process));
+        try_hook!("sba_collision", OnCheckSBACollisionHook::new(tx.clone()).setup(&process));
+        try_hook!("sba_chain", OnContinueSBAChainHook::new(tx.clone()).setup(&process));
+    } else {
+        failed.push("sba(skipped)".to_string());
+    }
 
-    Ok(())
+    log::info!("Hooks summary: ok=[{}] failed=[{}]", ok.join(","), failed.join(","));
+
+    if ok.contains(&"damage") {
+        Ok(())
+    } else {
+        Err(anyhow::anyhow!("damage hook not available (failed: {})", failed.join(",")))
+    }
 }
 
 #[inline(always)]

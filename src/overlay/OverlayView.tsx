@@ -186,7 +186,12 @@ const STEPS = [
 ];
 
 function diagnose(engine: EngineStatus) {
-  const hookFailed = engine.hookLog.includes("Error initializing hooks");
+  const summary = engine.hookLog.includes("Hooks summary");
+  const failedList = summary ? (engine.hookLog.match(/failed=\[([^\]]*)\]/)?.[1] ?? "") : "";
+  const hookFailed = summary
+    ? failedList.split(",").includes("damage")
+    : engine.hookLog.includes("Error initializing hooks");
+  const partial = summary && !hookFailed && failedList.length > 0;
   const order: Record<string, number> = { searching: 0, injecting: 1, inject_error: 1, waiting_pipe: 2, connected: 3, closed: 0 };
   let reached = order[engine.stage] ?? 0;
   if (engine.stage === "connected" && engine.events > 0) reached = 4;
@@ -220,17 +225,19 @@ function diagnose(engine: EngineStatus) {
         failAt = 3;
         message = "연결은 됐지만 엔진이 현재 게임 버전과 맞지 않아 데미지를 읽지 못해요.";
       } else if (engine.events === 0) {
-        message = "연결됐어요. 적을 공격하면 바로 측정이 시작돼요.";
+        message = partial
+          ? "연결됐어요. 적을 공격하면 측정이 시작돼요. (게임 버전 차이로 장비·오의 게이지 정보는 꺼져 있어요)"
+          : "연결됐어요. 적을 공격하면 바로 측정이 시작돼요.";
       } else {
         message = `연결됐어요. 지금까지 ${engine.events.toLocaleString()}건을 받았어요.`;
       }
       break;
   }
-  return { reached, failAt, message, hookFailed };
+  return { reached, failAt, message, hookFailed, partial };
 }
 
 const EngineDiag = ({ engine }: { engine: EngineStatus }) => {
-  const { reached, failAt, message } = diagnose(engine);
+  const { reached, failAt, message, partial } = diagnose(engine);
   return (
     <div className="rm-diag">
       <ol className="rm-steps">
@@ -245,7 +252,7 @@ const EngineDiag = ({ engine }: { engine: EngineStatus }) => {
         })}
       </ol>
       <p className={failAt >= 0 ? "is-fail" : ""}>{message}</p>
-      {(failAt >= 0 || engine.hookLog.includes("Error")) && (
+      {(failAt >= 0 || partial || engine.hookLog.includes("Error")) && (
         <code title="진단 정보">
           {engine.stage}
           {engine.detail ? ` · ${engine.detail}` : ""}
@@ -372,7 +379,7 @@ export const OverlayView = ({
                   <i className="rm-swatch" style={{ background: color }} />
                   <span className="rm-char">{characterName(p.characterType)}</span>
                   {userName && <span className="rm-user">{userName}</span>}
-                  {slot === -1 && <span className="rm-tag">게스트</span>}
+                  {slot === -1 && partyData.some(Boolean) && <span className="rm-tag">게스트</span>}
                 </span>
                 <span className="rm-col-spark">
                   <Sparkline values={history[p.index] ?? []} color={color} max={sparkMax} />
