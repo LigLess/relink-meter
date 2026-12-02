@@ -1,0 +1,433 @@
+/* ─────────────── Relink Meter · 실시간 오버레이 ─────────────── */
+
+.rm {
+  --rm-alpha: 0.7;
+  --ink: #15171a;
+  --ink-2: #4b5058;
+  --ink-3: #8b9098;
+  --line: rgba(20, 23, 26, 0.08);
+  --line-2: rgba(20, 23, 26, 0.14);
+  --cols: 18px minmax(0, 1fr) 76px 64px 64px 50px;
+
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid rgba(20, 23, 26, 0.1);
+  background: rgba(255, 255, 255, var(--rm-alpha));
+  color: var(--ink);
+  font-family: "Pretendard", "Pretendard Variable", "Noto Sans Variable", "Malgun Gothic", "Apple SD Gothic Neo",
+    system-ui, sans-serif;
+  font-size: 12px;
+  letter-spacing: -0.01em;
+  transition: background-color 0.18s ease;
+  user-select: none;
+}
+
+.rm:hover {
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.rm small {
+  font-size: 0.78em;
+  margin-left: 1px;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.rm-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ── 상단 바 ── */
+
+.rm-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 34px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--line);
+  cursor: default;
+}
+
+.rm-brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.rm-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #b9bdc3;
+  position: relative;
+}
+.rm-dot.is-InProgress {
+  background: #12b76a;
+}
+.rm-dot.is-InProgress::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1px solid #12b76a;
+  animation: rm-ping 1.6s ease-out infinite;
+}
+.rm-dot.is-Stopped {
+  background: #f79009;
+}
+
+@keyframes rm-ping {
+  0% {
+    transform: scale(0.5);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+.rm-status {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.rm-clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+
+.rm-team {
+  flex: 1;
+  display: flex;
+  gap: 14px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.rm-team-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+.rm-team-item em {
+  font-style: normal;
+  color: var(--ink-3);
+  font-size: 11px;
+}
+.rm-team-item b {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.rm-tools {
+  display: flex;
+  gap: 2px;
+}
+.rm-tools button {
+  all: unset;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.rm-tools button:hover {
+  background: rgba(20, 23, 26, 0.06);
+  color: var(--ink);
+}
+
+/* ── 컬럼 제목 ── */
+
+.rm-cols,
+.rm-row {
+  display: grid;
+  grid-template-columns: var(--cols);
+  column-gap: 10px;
+  align-items: center;
+  padding: 0 12px;
+}
+
+.rm-cols {
+  flex: none;
+  height: 22px;
+  font-size: 10.5px;
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--line);
+}
+.rm-cols span:nth-child(n + 3) {
+  text-align: right;
+}
+
+/* ── 본문 ── */
+
+.rm-body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.rm-body::-webkit-scrollbar {
+  width: 6px;
+}
+.rm-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+.rm-body::-webkit-scrollbar-thumb {
+  background: rgba(20, 23, 26, 0.18);
+  border-radius: 3px;
+}
+
+.rm-player {
+  border-bottom: 1px solid var(--line);
+  animation: rm-in 0.32s ease both;
+}
+
+@keyframes rm-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.rm-row {
+  position: relative;
+  height: 38px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.rm-row:hover,
+.rm-player.is-open .rm-row {
+  background: rgba(20, 23, 26, 0.035);
+}
+
+.rm-rank {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--ink-3);
+  font-size: 11px;
+}
+
+.rm-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.rm-swatch {
+  flex: none;
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+}
+.rm-char {
+  font-weight: 700;
+  font-size: 13px;
+}
+.rm-user {
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rm-tag {
+  font-size: 10px;
+  color: var(--ink-3);
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+.rm-spark {
+  display: block;
+  width: 100%;
+  height: 20px;
+  overflow: visible;
+}
+.rm-spark-base {
+  stroke: var(--line-2);
+  stroke-width: 1;
+}
+
+.rm-dps {
+  font-weight: 800;
+  font-size: 14px;
+}
+.rm-row .rm-col-total {
+  color: var(--ink-2);
+}
+.rm-pct {
+  font-weight: 600;
+}
+
+.rm-bar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 2px;
+  background: transparent;
+}
+.rm-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ── 스킬별 딜 ── */
+
+.rm-skills {
+  padding: 4px 12px 10px 40px;
+  animation: rm-in 0.22s ease both;
+}
+
+.rm-skills-head,
+.rm-skill {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px 52px 60px 46px;
+  column-gap: 10px;
+  align-items: center;
+}
+
+.rm-skills-head {
+  height: 22px;
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+.rm-skills-head span:nth-child(n + 2) {
+  text-align: right;
+}
+
+.rm-skill {
+  height: 24px;
+  color: var(--ink-2);
+}
+.rm-skill-name {
+  position: relative;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  padding-bottom: 3px;
+}
+.rm-skill-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  opacity: 0.55;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rm-strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.rm-skill-empty {
+  padding: 8px 0;
+  color: var(--ink-3);
+}
+
+/* ── 대기 화면 ── */
+
+.rm-empty {
+  height: 100%;
+  min-height: 110px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+}
+.rm-empty p {
+  margin: 8px 0 0;
+  font-weight: 700;
+  font-size: 13px;
+}
+.rm-empty span {
+  color: var(--ink-3);
+}
+
+.rm-empty-wave {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 22px;
+}
+.rm-empty-wave i {
+  display: block;
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ink);
+  opacity: 0.16;
+  transform-origin: bottom;
+  animation: rm-wave 1.7s ease-in-out infinite;
+}
+
+@keyframes rm-wave {
+  0%,
+  100% {
+    transform: scaleY(0.18);
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 0.4;
+  }
+}
+
+/* ── 좁은 창 ── */
+
+@media (max-width: 420px) {
+  .rm {
+    --cols: 16px minmax(0, 1fr) 62px 46px;
+  }
+  .rm-col-spark,
+  .rm-col-total {
+    display: none;
+  }
+  .rm-team-item:nth-child(2) {
+    display: none;
+  }
+  .rm-skills {
+    padding-left: 12px;
+  }
+  .rm-skills-head,
+  .rm-skill {
+    grid-template-columns: minmax(0, 1fr) 56px 44px;
+  }
+  .rm-skills-head span:nth-child(2),
+  .rm-skills-head span:nth-child(3),
+  .rm-skill span:nth-child(2),
+  .rm-skill span:nth-child(3) {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rm *,
+  .rm *::before,
+  .rm *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

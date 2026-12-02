@@ -1,0 +1,57 @@
+name: Build installer
+
+# main 브랜치에 올릴 때마다 윈도우 설치 파일(.msi)을 만들어 Releases에 올린다.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Rust toolchain (pinned by rust-toolchain.toml)
+        shell: bash
+        run: |
+          rustup set auto-self-update disable
+          rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build hook DLL
+        run: cargo build --release --package hook
+
+      - name: Stage hook.dll
+        shell: bash
+        run: cp target/release/hook.dll src-tauri/hook.dll
+
+      - name: Build installer and publish release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: build-${{ github.run_number }}
+          releaseName: "Relink Meter (build ${{ github.run_number }})"
+          releaseBody: "아래 Assets에서 .msi 파일을 받아 설치하세요. 게임을 먼저 켠 뒤 Relink Meter를 관리자 권한으로 실행합니다."
+          releaseDraft: false
+          prerelease: false
+
+      - name: Keep installer as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: relink-meter-msi
+          path: target/release/bundle/msi/*.msi
