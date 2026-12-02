@@ -20,6 +20,7 @@ mod death;
 mod ffi;
 mod globals;
 mod player;
+pub mod probe;
 mod quest;
 mod sba;
 
@@ -27,8 +28,17 @@ type GetEntityHashID0x58 = unsafe extern "system" fn(*const usize, *const u32) -
 
 /// 훅을 하나씩 설치한다. 게임 업데이트로 일부 패턴을 못 찾아도
 /// 나머지(특히 데미지 수집)는 계속 동작하도록 실패를 모아서 기록만 한다.
+/// true면 게임에 다른 훅을 설치하지 않고 탐지용 훅만 설치한다.
+const PROBE_MODE: bool = true;
+
 pub fn setup_hooks(tx: event::Tx) -> Result<()> {
     let process = Process::with_name("granblue_fantasy_relink.exe")?;
+
+    // 탐지 모드: 2.x 게임 구조를 분석하는 동안은 데미지 함수 한 곳만 관찰한다.
+    if PROBE_MODE {
+        log::info!("probe mode: only the damage function is observed");
+        return probe::setup(&process);
+    }
 
     let (player_ok, sba_ok, mut failed) = globals::setup_globals(&process);
     let mut ok: Vec<&str> = Vec::new();
